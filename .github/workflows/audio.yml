@@ -3,9 +3,9 @@ name: Shared audio
 on:
   push:
     branches: [main]
-    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/aaf/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   pull_request:
-    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/aaf/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   workflow_dispatch:
 
 permissions:
@@ -51,6 +51,14 @@ jobs:
           done
       - run: bash scripts/check-audio-codec-profile.sh
       - run: cargo check --locked -p craft-video --no-default-features --features mjpeg
+      - name: AAF selects the PCM reader without the excluded audio codecs
+        run: |
+          set -o pipefail
+          cargo tree --locked -p craft-aaf -e normal,build -f '{p} {f}' --prefix none > aaf-graph.txt
+          grep -E '^craft-audio v.*[ ,]decode-native-core(,|$)' aaf-graph.txt
+          if grep -E '^(craft-audio v.*[ ,](aac-decode|ac3-decode)(,|$)|symphonia-codec-aac v)' aaf-graph.txt; then
+            exit 1
+          fi
       # missing_docs is a warning in the crate; -D warnings makes it (and broken links) fail here.
       - run: cargo doc -p craft-audio --all-features --no-deps --locked
         env:
