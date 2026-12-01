@@ -3,9 +3,9 @@ name: Shared audio
 on:
   push:
     branches: [main]
-    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   pull_request:
-    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/video/Cargo.toml", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   workflow_dispatch:
 
 permissions:
@@ -50,6 +50,7 @@ jobs:
             echo "::endgroup::"
           done
       - run: bash scripts/check-audio-codec-profile.sh
+      - run: cargo check --locked -p craft-video --no-default-features --features mjpeg
       # missing_docs is a warning in the crate; -D warnings makes it (and broken links) fail here.
       - run: cargo doc -p craft-audio --all-features --no-deps --locked
         env:
