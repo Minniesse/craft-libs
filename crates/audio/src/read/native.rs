@@ -1211,7 +1211,8 @@ mod tag_tests {
     }
 }
 
-#[cfg(all(test, feature = "aac-decode"))]
+#[cfg(test)]
+#[cfg(feature = "aac-decode")]
 mod adts_tests {
     use crate::{AudioError, Container, DecodeOptions, Decoder, decode};
     use craft_media::ByteSource;
