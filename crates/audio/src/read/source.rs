@@ -2,7 +2,7 @@
 
 use crate::{AudioError, Result};
 use craft_media::ByteSource;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 use std::borrow::Cow;
 use std::io;
 use std::sync::Arc;
@@ -112,7 +112,7 @@ impl Src<'_> {
     }
 
     /// The whole source in memory: borrowed for a buffer, read once for a shared source.
-    #[cfg(feature = "symphonia")]
+    #[cfg(feature = "symphonia-core")]
     pub(crate) fn whole(&self) -> Result<Cow<'_, [u8]>> {
         match self {
             Src::Slice(b) => Ok(Cow::Borrowed(b)),

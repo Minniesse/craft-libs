@@ -73,7 +73,7 @@ enum Inner {
 }
 
 /// Reads the frames a packet holds from its data, given the frames of a full packet.
-#[cfg(feature = "decode-native")]
+#[cfg(feature = "decode-native-core")]
 pub(crate) type PacketFrames = fn(&[u8], u64) -> Option<u64>;
 
 /// Decodes the packets of one audio track to planar `f32`, in WAV channel order when
@@ -553,7 +553,7 @@ impl TrackDecoder {
     /// The frames of a full packet, for codecs whose packets all have that length except ones
     /// at the end of the stream: ALAC's frame length (only the last packet is shorter). Where
     /// [`Self::frames_per_packet`] is `Some`, the same value.
-    #[cfg(feature = "decode-native")]
+    #[cfg(feature = "decode-native-core")]
     pub(crate) fn full_packet_frames(&self) -> Option<usize> {
         match &self.inner {
             #[cfg(feature = "alac-decode")]
@@ -564,7 +564,7 @@ impl TrackDecoder {
 
     /// How many frames a packet holds, read from the packet alone, for codecs whose packets
     /// say: ALAC's headers (given the frame length).
-    #[cfg(feature = "decode-native")]
+    #[cfg(feature = "decode-native-core")]
     pub(crate) fn packet_frames_reader(&self) -> Option<PacketFrames> {
         match &self.inner {
             #[cfg(feature = "alac-decode")]
@@ -642,7 +642,7 @@ fn unsupported(codec: CodecId) -> AudioError {
     match feature {
         // A codec this crate decodes, in a build without its feature.
         Some(f) => AudioError::Unsupported(format!("decoding {} needs the `{f}` feature", codec.name())),
-        None if cfg!(feature = "symphonia") && codec == CodecId::Vorbis => {
+        None if cfg!(feature = "symphonia-core") && codec == CodecId::Vorbis => {
             AudioError::Unsupported(format!("no native {} packet decoder yet (craft_audio::decode reads it through symphonia)", codec.name()))
         }
         None => AudioError::Unsupported(format!("no native {} packet decoder yet", codec.name())),
@@ -781,7 +781,7 @@ fn ac3_packet_frames(packet: &[u8]) -> usize {
 }
 
 /// The ADTS frames `packet` holds, 0 when it is not ADTS-framed.
-#[cfg(feature = "decode-native")]
+#[cfg(all(feature = "decode-native-core", feature = "aac-decode"))]
 pub(crate) fn adts_frame_count(packet: &[u8]) -> usize {
     adts_frames(packet).map_or(0, |f| f.len())
 }

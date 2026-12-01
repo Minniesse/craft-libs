@@ -8,7 +8,7 @@ use symphonia::core::codecs::audio::AudioDecoder;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
 use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::probe::{Hint, Probe};
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
@@ -63,6 +63,33 @@ enum Opened {
     Empty(AudioInfo),
 }
 
+#[cfg(feature = "symphonia")]
+fn format_probe() -> &'static Probe {
+    symphonia::default::get_probe()
+}
+
+#[cfg(not(feature = "symphonia"))]
+fn format_probe() -> &'static Probe {
+    use std::sync::OnceLock;
+    use symphonia::default::formats::{AiffReader, CafReader, FlacReader, IsoMp4Reader, MkvReader, MpaReader, OggReader, WavReader};
+
+    // Cargo can enable extra readers through a different dependency. The precheck and the
+    // actual probe must agree on which formats this build will try.
+    static PROBE: OnceLock<Probe> = OnceLock::new();
+    PROBE.get_or_init(|| {
+        let mut probe = Probe::default();
+        probe.register_format::<CafReader>();
+        probe.register_format::<FlacReader>();
+        probe.register_format::<IsoMp4Reader>();
+        probe.register_format::<MpaReader>();
+        probe.register_format::<AiffReader>();
+        probe.register_format::<WavReader>();
+        probe.register_format::<OggReader>();
+        probe.register_format::<MkvReader>();
+        probe
+    })
+}
+
 /// Decoder options for every compressed format. Gapless playback used to be a
 /// `FormatOptions` flag in symphonia 0.5; in 0.6 the decoder option (on by default) trims the
 /// encoder delay and padding that the demuxer reports on each packet.
@@ -115,7 +142,7 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
     // too: container offsets such as MP4's `stco` are absolute file offsets.
     mss.seek(SeekFrom::Start(u64::try_from(start).unwrap_or(u64::MAX)))?;
     let reader: Box<dyn FormatReader> =
-        symphonia::default::get_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(map_err)?;
+        format_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(map_err)?;
     let probed = reader.format_info().short_name;
     match checked {
         // Only containers whose readers allocate from sizes in the file need the check. A stream
@@ -235,6 +262,9 @@ impl Symph {
                 .any(|n| n > MAX_PACKET_FRAMES || n.saturating_mul(channels) > MAX_PACKET_SAMPLES)
             {
                 return Err(AudioError::Malformed("the file declares packets far longer than any codec uses".into()));
+            }
+            if !cfg!(feature = "symphonia") && matches!(info.codec, CodecId::Aac | CodecId::HeAac | CodecId::Ac3 | CodecId::Eac3) {
+                return Err(AudioError::Unsupported("codec not available in this build".into()));
             }
             let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &decoder_options()).map_err(map_err)?;
             let frames_known = info.frames > 0 && info.channels > 0;

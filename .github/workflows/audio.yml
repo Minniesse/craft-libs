@@ -3,9 +3,9 @@ name: Shared audio
 on:
   push:
     branches: [main]
-    paths: ["crates/audio/**", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   pull_request:
-    paths: ["crates/audio/**", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
+    paths: ["crates/audio/**", "scripts/check-audio-codec-profile.sh", "crates/media/**", "crates/media-testkit/**", "crates/testkit/**", "scripts/fetch-opus-vectors.sh", "Cargo.toml", "Cargo.lock", ".github/workflows/audio.yml"]
   workflow_dispatch:
 
 permissions:
@@ -44,11 +44,12 @@ jobs:
       # Each feature on its own, so code that needs another feature fails here.
       - name: Clippy, each feature alone
         run: |
-          for f in "" decode decode-native symphonia encode lossless-encode pcm-encode flac-encode peaks aac-decode aac-encode "aac-encode,rayon" opus-decode opus-encode ac3-decode mpa-decode serde; do
+          for f in "" decode decode-native symphonia decode-native-core symphonia-core encode lossless-encode pcm-encode flac-encode peaks aac-decode aac-encode "aac-encode,rayon" opus-decode opus-encode ac3-decode mpa-decode serde; do
             echo "::group::features: ${f:-none}"
             cargo clippy -p craft-audio --all-targets --locked --no-default-features ${f:+--features "$f"} -- -D warnings
             echo "::endgroup::"
           done
+      - run: bash scripts/check-audio-codec-profile.sh
       # missing_docs is a warning in the crate; -D warnings makes it (and broken links) fail here.
       - run: cargo doc -p craft-audio --all-features --no-deps --locked
         env:
@@ -61,6 +62,7 @@ jobs:
         env:
           RUSTDOCFLAGS: "-D warnings"
       - run: cargo check -p craft-audio --all-features --locked --target wasm32-unknown-unknown
+      - run: cargo check -p craft-audio --no-default-features --features symphonia-core --locked --target wasm32-unknown-unknown
       - run: cargo check -p craft-audio --no-default-features --features lossless-encode --locked --target wasm32-unknown-unknown
   features:
     timeout-minutes: 10
@@ -81,6 +83,7 @@ jobs:
       - run: cargo test -p craft-audio --no-default-features --features pcm-encode --locked --lib
       - run: cargo test -p craft-audio --no-default-features --features flac-encode --locked --lib
       - run: cargo test -p craft-audio --no-default-features --features decode-native --locked
+      - run: cargo test -p craft-audio --no-default-features --features symphonia-core --locked
   test:
     timeout-minutes: 20
     name: Audio tests with ffmpeg oracles and the Opus conformance vectors

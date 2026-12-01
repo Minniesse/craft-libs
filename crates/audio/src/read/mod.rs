@@ -7,16 +7,16 @@
 //! `symphonia-bundle-flac` profile override.
 
 mod aiff;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 mod caf;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 mod flac;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 mod mp4;
 mod native;
 mod raw;
 mod source;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 mod symph;
 mod wav;
 
@@ -26,7 +26,7 @@ pub use raw::{RawPcm, aiff_pcm, wav_pcm};
 pub use source::SharedSource;
 use source::Src;
 use std::sync::Arc;
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 use symph::Symph;
 
 /// The decode limit [`decode`] applies unless [`DecodeOptions::max_samples`] says otherwise:
@@ -94,21 +94,43 @@ fn detect_by_magic(b: &[u8], depth: u32) -> Option<Container> {
 
 /// The file extensions of the formats [`decode`] reads, lower case and without the dot: what a
 /// file picker or a browser filters by. Each is a hint [`detect_container`] knows; a file's
-/// contents still decide what it is. Without the `symphonia` feature the formats only symphonia
-/// decodes (FLAC, CAF) are left out.
-#[cfg(feature = "symphonia")]
+/// contents still decide what it is.
 pub const DECODE_EXTENSIONS: &[&str] = &[
-    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "flac", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac",
-    "adts", "ac3", "eac3", "ec3", "caf", "mkv", "mka", "webm",
-];
-/// The file extensions of the formats [`decode`] reads, lower case and without the dot: what a
-/// file picker or a browser filters by. Each is a hint [`detect_container`] knows; a file's
-/// contents still decide what it is. Without the `symphonia` feature the formats only symphonia
-/// decodes (FLAC, CAF) are left out.
-#[cfg(not(feature = "symphonia"))]
-pub const DECODE_EXTENSIONS: &[&str] = &[
-    "wav", "wave", "bwf", "rf64", "aif", "aiff", "aifc", "mp3", "mp2", "mp1", "mpa", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "mov", "aac", "adts",
-    "ac3", "eac3", "ec3", "mkv", "mka", "webm",
+    "wav",
+    "wave",
+    "bwf",
+    "rf64",
+    "aif",
+    "aiff",
+    "aifc",
+    #[cfg(feature = "symphonia-core")]
+    "flac",
+    "mp3",
+    "mp2",
+    "mp1",
+    "mpa",
+    "ogg",
+    "oga",
+    "opus",
+    "m4a",
+    "m4b",
+    "mp4",
+    "mov",
+    #[cfg(feature = "aac-decode")]
+    "aac",
+    #[cfg(feature = "aac-decode")]
+    "adts",
+    #[cfg(feature = "ac3-decode")]
+    "ac3",
+    #[cfg(feature = "ac3-decode")]
+    "eac3",
+    #[cfg(feature = "ac3-decode")]
+    "ec3",
+    #[cfg(feature = "symphonia-core")]
+    "caf",
+    "mkv",
+    "mka",
+    "webm",
 ];
 
 fn detect_by_ext(ext: &str) -> Option<Container> {
@@ -202,7 +224,7 @@ pub struct TrackInfo {
 /// The decoder behind a [`Decoder`].
 enum Inner<'a> {
     Native(Box<Native<'a>>),
-    #[cfg(feature = "symphonia")]
+    #[cfg(feature = "symphonia-core")]
     Symph(Box<Symph>),
 }
 
@@ -266,7 +288,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// A file the native path does not read: symphonia's.
-    #[cfg(feature = "symphonia")]
+    #[cfg(feature = "symphonia-core")]
     fn fallback(src: Src<'a>, container: Option<Container>, opts: &DecodeOptions) -> Result<Decoder<'a>> {
         let mut s = Symph::open(src.whole()?, container, opts.track).map_err(|e| damaged_or(&src, container, e))?;
         // A WAV with a codec symphonia reads (ADPCM, A-law, ...) keeps its BWF metadata.
@@ -279,7 +301,7 @@ impl<'a> Decoder<'a> {
     }
 
     /// A file the native path does not read, without symphonia.
-    #[cfg(not(feature = "symphonia"))]
+    #[cfg(not(feature = "symphonia-core"))]
     fn fallback(src: Src<'a>, _container: Option<Container>, _opts: &DecodeOptions) -> Result<Decoder<'a>> {
         Err(not_built(&src))
     }
@@ -289,7 +311,7 @@ impl<'a> Decoder<'a> {
     pub fn info(&self) -> &AudioInfo {
         match &self.inner {
             Inner::Native(n) => n.info(),
-            #[cfg(feature = "symphonia")]
+            #[cfg(feature = "symphonia-core")]
             Inner::Symph(s) => s.info(),
         }
     }
@@ -299,7 +321,7 @@ impl<'a> Decoder<'a> {
     pub fn length_known(&self) -> bool {
         match &self.inner {
             Inner::Native(n) => n.frames_known(),
-            #[cfg(feature = "symphonia")]
+            #[cfg(feature = "symphonia-core")]
             Inner::Symph(s) => s.frames_known(),
         }
     }
@@ -337,7 +359,7 @@ impl<'a> Decoder<'a> {
     pub fn next_block(&mut self) -> Result<Option<AudioBuffer>> {
         match &mut self.inner {
             Inner::Native(n) => n.next_block(),
-            #[cfg(feature = "symphonia")]
+            #[cfg(feature = "symphonia-core")]
             Inner::Symph(s) => s.next_block(),
         }
     }
@@ -347,7 +369,7 @@ impl<'a> Decoder<'a> {
     pub fn seek(&mut self, frame: u64) -> Result<u64> {
         match &mut self.inner {
             Inner::Native(n) => n.seek(frame),
-            #[cfg(feature = "symphonia")]
+            #[cfg(feature = "symphonia-core")]
             Inner::Symph(s) => s.seek(frame),
         }
     }
@@ -393,7 +415,7 @@ pub fn probe_with(bytes: &[u8], ext_hint: Option<&str>, opts: &DecodeOptions) ->
 /// file instead, and [`decode_with`] for another track or size limit.
 ///
 /// ```
-/// # #[cfg(all(feature = "flac-encode", feature = "symphonia"))] {
+/// # #[cfg(all(feature = "flac-encode", feature = "symphonia-core"))] {
 /// use craft_audio::{AudioBuffer, EncodeFormat, EncodeOptions, decode, encode};
 ///
 /// let tone: Vec<f32> = (0..4800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect();
@@ -519,7 +541,7 @@ fn tracks_in(src: &Src<'_>, ext_hint: Option<&str>) -> Result<Vec<TrackInfo>> {
             let i = n.info();
             Ok(list(vec![(i.codec, (i.sample_rate > 0).then_some(i.sample_rate), (i.channels > 0).then_some(i.channels))]))
         }
-        #[cfg(feature = "symphonia")]
+        #[cfg(feature = "symphonia-core")]
         None => Ok(list(
             symph::tracks(src.whole()?, container)
                 .map_err(|e| damaged_or(src, container, e))?
@@ -527,7 +549,7 @@ fn tracks_in(src: &Src<'_>, ext_hint: Option<&str>) -> Result<Vec<TrackInfo>> {
                 .map(|(c, r, n)| (c, (r > 0).then_some(r), (n > 0).then_some(n)))
                 .collect(),
         )),
-        #[cfg(not(feature = "symphonia"))]
+        #[cfg(not(feature = "symphonia-core"))]
         None => Err(not_built(src)),
     }
 }
@@ -535,7 +557,7 @@ fn tracks_in(src: &Src<'_>, ext_hint: Option<&str>) -> Result<Vec<TrackInfo>> {
 /// symphonia's error for a file it cannot read, or the native demuxer's finding when symphonia
 /// calls unsupported a file the native path found damaged: a damaged file is malformed whichever
 /// path last tried it.
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 fn damaged_or(src: &Src<'_>, container: Option<Container>, e: AudioError) -> AudioError {
     if matches!(e, AudioError::Unsupported(_))
         && let Some(m) = native::damage(src, container)
@@ -547,7 +569,7 @@ fn damaged_or(src: &Src<'_>, container: Option<Container>, e: AudioError) -> Aud
 
 /// The error for a file the native path does not read, in a build without symphonia: the build
 /// is blamed only when the bytes name a format.
-#[cfg(not(feature = "symphonia"))]
+#[cfg(not(feature = "symphonia-core"))]
 fn not_built(src: &Src<'_>) -> AudioError {
     let head = match src.head_checked() {
         Ok(head) => head,

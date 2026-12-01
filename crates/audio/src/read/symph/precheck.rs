@@ -175,7 +175,10 @@ fn scores_supported<R: Scoreable>(stream: &mut MediaSourceStream<'_>, at: usize,
 /// scan before a later FLAC/CAF/MP4 candidate.
 pub(super) fn audio_sync_at<'a>(b: &'a [u8], at: usize, stream: &mut Option<MediaSourceStream<'a>>, budget: &mut ScoreBudget) -> Result<bool> {
     let rest = b.get(at..).unwrap_or_default();
+    #[cfg(feature = "symphonia")]
     let adts = has_probe_marker::<symphonia::default::formats::AdtsReader<'static>>(rest);
+    #[cfg(not(feature = "symphonia"))]
+    let adts = false;
     let mpa = has_probe_marker::<symphonia::default::formats::MpaReader<'static>>(rest);
     if !adts && !mpa {
         return Ok(false);
@@ -185,6 +188,7 @@ pub(super) fn audio_sync_at<'a>(b: &'a [u8], at: usize, stream: &mut Option<Medi
     }
     let Some(mss) = stream.as_mut() else { return Ok(false) };
     let depth = ProbeOptions::default().max_score_depth;
+    #[cfg(feature = "symphonia")]
     if adts && budget.take() && scores_supported::<symphonia::default::formats::AdtsReader<'static>>(mss, at, depth)? {
         return Ok(true);
     }
