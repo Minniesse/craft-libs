@@ -192,10 +192,7 @@ pub(super) fn audio_sync_at<'a>(b: &'a [u8], at: usize, stream: &mut Option<Medi
     if adts && budget.take() && scores_supported::<symphonia::default::formats::AdtsReader<'static>>(mss, at, depth)? {
         return Ok(true);
     }
-    if mpa && budget.take() && scores_supported::<symphonia::default::formats::MpaReader<'static>>(mss, at, depth)? {
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(mpa && budget.take() && scores_supported::<symphonia::default::formats::MpaReader<'static>>(mss, at, depth)?)
 }
 
 /// Find the first marker that can start a container or audio stream. Symphonia's `Probe::probe`
