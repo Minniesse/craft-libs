@@ -7,6 +7,38 @@ use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::{ProbeOptions, ProbeableFormat, Score, Scoreable};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ScopedStream};
 
+/// Verify the ADTS layer, sample rate and complete frame length (ISO/IEC 13818-7, §1.A.2.2).
+pub(super) fn has_adts_frame(b: &[u8]) -> bool {
+    let &[0xff, flags, profile, chan, size, fullness, _, ..] = b else { return false };
+    if flags & 0xf6 != 0xf0 || (profile >> 2) & 0xf >= 13 {
+        return false;
+    }
+    let length = (usize::from(chan & 3) << 11) | (usize::from(size) << 3) | usize::from(fullness >> 5);
+    let header = if flags & 1 == 0 { 9 } else { 7 };
+    length > header && length <= b.len()
+}
+
+/// Verify a complete Dolby syncframe using its header fields (ATSC A/52, Table 5.18 and Annex E).
+pub(super) fn has_ac3_frame(b: &[u8]) -> bool {
+    let &[0x0b, 0x77, size_hi, size_lo, rate, version, _, ..] = b else { return false };
+    let length = match version >> 3 {
+        0..=10 => {
+            const KBPS: [usize; 19] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640];
+            let code = usize::from(rate & 0x3f);
+            let Some(&kbps) = KBPS.get(code / 2) else { return false };
+            match rate >> 6 {
+                0 => kbps * 4,
+                1 => (kbps * 96_000 / 44_100 + (code & 1)) * 2,
+                2 => kbps * 6,
+                _ => return false,
+            }
+        }
+        11..=16 if size_hi >> 6 != 3 && rate >> 4 != 0xf => (usize::from(u16::from_be_bytes([size_hi & 7, size_lo])) + 1) * 2,
+        _ => return false,
+    };
+    (8..=b.len()).contains(&length)
+}
+
 /// How far [`first_marker`] looks for the first format marker: the same 1 MiB a default symphonia
 /// probe scans.
 pub(super) const MAX_PREFIX_SCAN: usize = 1 << 20;

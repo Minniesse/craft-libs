@@ -840,6 +840,10 @@ fn open_mp4<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
         return Some(Err(AudioError::Malformed("MP4 sample is larger than the file".into())));
     }
     let params = t.codec_params();
+    // Symphonia may omit the Dolby sample entry in a QuickTime track.
+    if !cfg!(feature = "ac3-decode") && container == Container::QuickTime && matches!(params.codec, CodecId::Ac3 | CodecId::Eac3) {
+        return Some(Err(AudioError::Unsupported(super::CODEC_DISABLED.into())));
+    }
     // Keep file-level FLAC on its existing path until this reader can index variable packet
     // lengths and final duration from the frame headers. The packet API has no such timing role.
     if params.codec == CodecId::Flac {

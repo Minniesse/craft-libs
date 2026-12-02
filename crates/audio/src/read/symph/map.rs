@@ -3,9 +3,10 @@
 use crate::{AudioError, AudioInfo, ChannelLayout, CodecId, Container, Result, SampleFormat};
 use symphonia::core::audio::Channels;
 use symphonia::core::codecs::audio::well_known::{
-    CODEC_ID_AAC, CODEC_ID_ADPCM_G722, CODEC_ID_ADPCM_G726, CODEC_ID_ADPCM_G726LE, CODEC_ID_ADPCM_IMA_QT, CODEC_ID_ADPCM_IMA_WAV, CODEC_ID_ADPCM_MS,
-    CODEC_ID_ALAC, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_PCM_ALAW, CODEC_ID_PCM_F32BE, CODEC_ID_PCM_F32LE,
-    CODEC_ID_PCM_F64BE, CODEC_ID_PCM_F64BE_PLANAR, CODEC_ID_PCM_F64LE, CODEC_ID_PCM_MULAW, CODEC_ID_PCM_S32LE, CODEC_ID_VORBIS,
+    CODEC_ID_AAC, CODEC_ID_AC3, CODEC_ID_ADPCM_G722, CODEC_ID_ADPCM_G726, CODEC_ID_ADPCM_G726LE, CODEC_ID_ADPCM_IMA_QT, CODEC_ID_ADPCM_IMA_WAV,
+    CODEC_ID_ADPCM_MS, CODEC_ID_ALAC, CODEC_ID_EAC3, CODEC_ID_FLAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_PCM_ALAW,
+    CODEC_ID_PCM_F32BE, CODEC_ID_PCM_F32LE, CODEC_ID_PCM_F64BE, CODEC_ID_PCM_F64BE_PLANAR, CODEC_ID_PCM_F64LE, CODEC_ID_PCM_MULAW,
+    CODEC_ID_PCM_S32LE, CODEC_ID_VORBIS,
 };
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, CODEC_ID_NULL_AUDIO};
 use symphonia::core::formats::{FormatReader, Track};
@@ -24,6 +25,8 @@ pub(super) fn codec_id_of(c: AudioCodecId) -> CodecId {
         c if c == CODEC_ID_FLAC => CodecId::Flac,
         c if c == CODEC_ID_ALAC => CodecId::Alac,
         c if c == CODEC_ID_AAC => CodecId::Aac,
+        c if c == CODEC_ID_AC3 => CodecId::Ac3,
+        c if c == CODEC_ID_EAC3 => CodecId::Eac3,
         c if c == CODEC_ID_MP1 => CodecId::Mp1,
         c if c == CODEC_ID_MP2 => CodecId::Mp2,
         c if c == CODEC_ID_MP3 => CodecId::Mp3,
@@ -83,6 +86,8 @@ pub(super) fn sample_format_of(p: &AudioCodecParameters) -> SampleFormat {
         CODEC_ID_MP2,
         CODEC_ID_MP3,
         CODEC_ID_AAC,
+        CODEC_ID_AC3,
+        CODEC_ID_EAC3,
         CODEC_ID_VORBIS,
         CODEC_ID_OPUS,
         CODEC_ID_ADPCM_MS,

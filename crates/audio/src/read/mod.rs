@@ -32,6 +32,7 @@ use symph::Symph;
 /// The decode limit [`decode`] applies unless [`DecodeOptions::max_samples`] says otherwise:
 /// 2^30 samples, 4 GiB of `f32`.
 pub const DEFAULT_MAX_SAMPLES: u64 = crate::pcm::MAX_DECODE_SAMPLES;
+const CODEC_DISABLED: &str = "codec not available in this build";
 
 /// Size of an ID3v2 tag at the start of `b`, if there is one. The 10-byte footer flag (`0x10`)
 /// exists only in ID3v2.4; in v2.2/v2.3 that bit is reserved and must not extend the skip.

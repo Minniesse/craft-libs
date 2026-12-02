@@ -70,7 +70,7 @@ craft-metadata = { workspace = true }
 craft-tiff = { workspace = true, features = ["plain-rgba16"] }
 zune-jpegxl = { version = "=0.5.2", default-features = false, features = ["std"], optional = true }
 craft-cms = { workspace = true, optional = true }
-craft-heif = { workspace = true, optional = true }
+craft-heif = { workspace = true, optional = true, features = ["decode"] }
 craft-jxl = { workspace = true, optional = true, features = ["decode"] }
 ravif = { version = "0.13", default-features = false, optional = true }
 rav1e = { version = "0.8", default-features = false, optional = true }

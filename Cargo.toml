@@ -139,7 +139,7 @@ craft-mesh = { path = "crates/mesh" }
 craft-mesh-ops = { path = "crates/mesh-ops" }
 craft-html = { path = "crates/html" }
 craft-ipp = { path = "crates/ipp" }
-craft-heif = { path = "crates/heif" }
+craft-heif = { path = "crates/heif", default-features = false }
 craft-fig = { path = "crates/fig" }
 craft-fonts-build = { path = "crates/fonts-build" }
 craft-font-subset = { path = "crates/font-subset" }

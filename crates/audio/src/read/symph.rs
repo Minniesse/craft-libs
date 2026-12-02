@@ -29,7 +29,6 @@ const GAP_BLOCK_FRAMES: u64 = 1 << 16;
 /// that many for its output up front, so a CAF with thousands of channels and a long packet could
 /// otherwise claim gigabytes before a sample is decoded (64 MiB of `f32`). Ports soundcraft #1332.
 const MAX_PACKET_SAMPLES: u64 = 1 << 24;
-const CODEC_DISABLED: &str = "codec not available in this build";
 
 /// Turn a symphonia error into the audio layer's error, keeping "unsupported" and "too large"
 /// distinct from a malformed file.
@@ -100,8 +99,9 @@ fn decoder_options() -> AudioDecoderOptions {
 
 mod map;
 mod precheck;
+use super::CODEC_DISABLED;
 use map::{audio_params, audio_tracks, codec_id_of, info_of};
-use precheck::{MAX_PREFIX_SCAN, Precheck, SIZE_CHECKED_PROBE_FORMATS, precheck, skip_id3v2};
+use precheck::{MAX_PREFIX_SCAN, Precheck, SIZE_CHECKED_PROBE_FORMATS, has_ac3_frame, has_adts_frame, precheck, skip_id3v2};
 
 /// `block` without the frames still to drop after a seek landed before its target; `None` when
 /// that is all of it.
@@ -128,11 +128,8 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
         return Err(AudioError::Malformed("ID3v2 tag extends past the end of the file".into()));
     }
     let body = bytes.get(start..).unwrap_or_default();
-    // Standalone streams with no registered reader still have recognisable codec headers.
-    match super::detect_container(body, None) {
-        Some(Container::Adts) if !cfg!(feature = "aac-decode") => return Err(AudioError::Unsupported(CODEC_DISABLED.into())),
-        Some(Container::Ac3) if !cfg!(feature = "ac3-decode") => return Err(AudioError::Unsupported(CODEC_DISABLED.into())),
-        _ => {}
+    if (!cfg!(feature = "aac-decode") && has_adts_frame(body)) || (!cfg!(feature = "ac3-decode") && has_ac3_frame(body)) {
+        return Err(AudioError::Unsupported(CODEC_DISABLED.into()));
     }
     let (checked, flac_layout) = match precheck(&bytes, start, detected)? {
         Precheck::Empty(info) => return Ok(Opened::Empty(info)),
