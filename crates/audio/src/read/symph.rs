@@ -29,6 +29,7 @@ const GAP_BLOCK_FRAMES: u64 = 1 << 16;
 /// that many for its output up front, so a CAF with thousands of channels and a long packet could
 /// otherwise claim gigabytes before a sample is decoded (64 MiB of `f32`). Ports soundcraft #1332.
 const MAX_PACKET_SAMPLES: u64 = 1 << 24;
+const CODEC_DISABLED: &str = "codec not available in this build";
 
 /// Turn a symphonia error into the audio layer's error, keeping "unsupported" and "too large"
 /// distinct from a malformed file.
@@ -126,12 +127,18 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
     if start > 0 && start >= bytes.len() {
         return Err(AudioError::Malformed("ID3v2 tag extends past the end of the file".into()));
     }
+    let body = bytes.get(start..).unwrap_or_default();
+    // Standalone streams with no registered reader still have recognisable codec headers.
+    match super::detect_container(body, None) {
+        Some(Container::Adts) if !cfg!(feature = "aac-decode") => return Err(AudioError::Unsupported(CODEC_DISABLED.into())),
+        Some(Container::Ac3) if !cfg!(feature = "ac3-decode") => return Err(AudioError::Unsupported(CODEC_DISABLED.into())),
+        _ => {}
+    }
     let (checked, flac_layout) = match precheck(&bytes, start, detected)? {
         Precheck::Empty(info) => return Ok(Opened::Empty(info)),
         Precheck::Flac(expected, layout) => (Precheck::Checked(expected), layout),
         checked => (checked, None),
     };
-    let body = bytes.get(start..).unwrap_or_default();
     // symphonia finds the first page past leading bytes, so look for it the same way.
     let first_page = body.windows(4).take(MAX_PREFIX_SCAN).position(|w| w == b"OggS");
     let ogg_streams = first_page.map(|at| super::flac::ogg_audio_streams(&body[at..]));
@@ -264,7 +271,7 @@ impl Symph {
                 return Err(AudioError::Malformed("the file declares packets far longer than any codec uses".into()));
             }
             if !cfg!(feature = "symphonia") && matches!(info.codec, CodecId::Aac | CodecId::HeAac | CodecId::Ac3 | CodecId::Eac3) {
-                return Err(AudioError::Unsupported("codec not available in this build".into()));
+                return Err(AudioError::Unsupported(CODEC_DISABLED.into()));
             }
             let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &decoder_options()).map_err(map_err)?;
             let frames_known = info.frames > 0 && info.channels > 0;
