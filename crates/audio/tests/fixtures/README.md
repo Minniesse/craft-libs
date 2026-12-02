@@ -22,6 +22,8 @@ Made here with ffmpeg 9.0.2 (`-bitexact -map_metadata -1` added to `$F`):
     ffmpeg $F -ar 48000 -c:a ac3 -b:a 64k tone.ac3
     ffmpeg $F -ar 48000 -c:a eac3 -b:a 64k tone.eac3
 
+Run `sh remux-dolby.sh` with FFmpeg 8.0.1 to regenerate the Matroska, MOV and MP4 versions of the synthetic Dolby tones.
+
 `silence.mp1` has no ffmpeg encoder. It is four hand-built MPEG-1 Layer I frames (mono, 32 kHz,
 32 kbit/s, 48 bytes each: header `FF FF 18 C0`, all subband allocations zero), which decode to
 silence.

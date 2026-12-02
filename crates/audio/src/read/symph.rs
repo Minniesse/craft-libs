@@ -500,3 +500,19 @@ pub(crate) fn tracks(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Resul
             .collect())
     })
 }
+
+#[cfg(all(test, not(feature = "symphonia")))]
+mod reduced_probe_tests {
+    use super::*;
+
+    #[test]
+    fn reduced_registry_excludes_adts_even_with_unified_features() {
+        let adts = include_bytes!("../../tests/fixtures/tone.aac");
+        let accepts_adts = |probe: &Probe| {
+            let stream = MediaSourceStream::new(Box::new(Cursor::new(adts)), MediaSourceStreamOptions::default());
+            probe.probe(&Hint::new(), stream, FormatOptions::default(), MetadataOptions::default()).is_ok()
+        };
+        assert!(accepts_adts(symphonia::default::get_probe()), "the dev dependency should enable ADTS in the default registry");
+        assert!(!accepts_adts(format_probe()), "the reduced registry admitted ADTS");
+    }
+}
