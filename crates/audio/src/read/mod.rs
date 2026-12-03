@@ -34,6 +34,14 @@ use symph::Symph;
 pub const DEFAULT_MAX_SAMPLES: u64 = crate::pcm::MAX_DECODE_SAMPLES;
 const CODEC_DISABLED: &str = "codec not available in this build";
 
+fn codec_disabled(codec: CodecId) -> bool {
+    match codec {
+        CodecId::Aac | CodecId::HeAac => !cfg!(feature = "aac-decode"),
+        CodecId::Ac3 | CodecId::Eac3 => !cfg!(feature = "ac3-decode"),
+        _ => false,
+    }
+}
+
 /// Size of an ID3v2 tag at the start of `b`, if there is one. The 10-byte footer flag (`0x10`)
 /// exists only in ID3v2.4; in v2.2/v2.3 that bit is reserved and must not extend the skip.
 pub(crate) fn id3v2_len(b: &[u8]) -> Option<usize> {
@@ -577,6 +585,8 @@ fn not_built(src: &Src<'_>) -> AudioError {
         Err(e) => return e,
     };
     match detect_container(&head, None) {
+        Some(Container::Adts) if codec_disabled(CodecId::Aac) => AudioError::Unsupported(CODEC_DISABLED.into()),
+        Some(Container::Ac3) if codec_disabled(CodecId::Ac3) => AudioError::Unsupported(CODEC_DISABLED.into()),
         Some(c) => AudioError::Unsupported(format!("{} needs a decoder this build leaves out (the `decode` feature adds symphonia)", c.name())),
         None => AudioError::Unsupported("not a recognized audio format".into()),
     }

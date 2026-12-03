@@ -99,7 +99,7 @@ fn decoder_options() -> AudioDecoderOptions {
 
 mod map;
 mod precheck;
-use super::CODEC_DISABLED;
+use super::{CODEC_DISABLED, codec_disabled};
 use map::{audio_params, audio_tracks, codec_id_of, info_of};
 use precheck::{MAX_PREFIX_SCAN, Precheck, SIZE_CHECKED_PROBE_FORMATS, has_ac3_frame, has_adts_frame, precheck, skip_id3v2};
 
@@ -128,9 +128,8 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
         return Err(AudioError::Malformed("ID3v2 tag extends past the end of the file".into()));
     }
     let body = bytes.get(start..).unwrap_or_default();
-    if (!cfg!(feature = "aac-decode") && has_adts_frame(body)) || (!cfg!(feature = "ac3-decode") && has_ac3_frame(body)) {
-        return Err(AudioError::Unsupported(CODEC_DISABLED.into()));
-    }
+    // A frame header can occur in leading junk before a supported container.
+    let disabled_raw = (codec_disabled(CodecId::Aac) && has_adts_frame(body)) || (codec_disabled(CodecId::Ac3) && has_ac3_frame(body));
     let (checked, flac_layout) = match precheck(&bytes, start, detected)? {
         Precheck::Empty(info) => return Ok(Opened::Empty(info)),
         Precheck::Flac(expected, layout) => (Precheck::Checked(expected), layout),
@@ -146,7 +145,9 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
     // too: container offsets such as MP4's `stco` are absolute file offsets.
     mss.seek(SeekFrom::Start(u64::try_from(start).unwrap_or(u64::MAX)))?;
     let reader: Box<dyn FormatReader> =
-        format_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(map_err)?;
+        format_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(|error| {
+            if disabled_raw && matches!(error, SymError::Unsupported(_)) { AudioError::Unsupported(CODEC_DISABLED.into()) } else { map_err(error) }
+        })?;
     let probed = reader.format_info().short_name;
     match checked {
         // Only containers whose readers allocate from sizes in the file need the check. A stream
@@ -267,7 +268,7 @@ impl Symph {
             {
                 return Err(AudioError::Malformed("the file declares packets far longer than any codec uses".into()));
             }
-            if !cfg!(feature = "symphonia") && matches!(info.codec, CodecId::Aac | CodecId::HeAac | CodecId::Ac3 | CodecId::Eac3) {
+            if codec_disabled(info.codec) {
                 return Err(AudioError::Unsupported(CODEC_DISABLED.into()));
             }
             let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &decoder_options()).map_err(map_err)?;

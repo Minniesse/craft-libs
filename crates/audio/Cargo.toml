@@ -24,7 +24,7 @@ decode-native = ["decode-native-core", "aac-decode", "ac3-decode"]
 # Native file readers and the ALAC, Opus, MPEG audio and PCM decoders.
 decode-native-core = ["alac-decode", "opus-decode", "mpa-decode", "mp3-decode", "craft-media/isobmff", "craft-media/matroska", "craft-media/ogg", "dep:log", "dep:craft-xml"]
 # The symphonia fallback for the formats with no native decoder yet.
-symphonia = ["decode-native", "symphonia-core", "symphonia?/aac"]
+symphonia = ["decode-native", "symphonia-core"]
 # Native file readers plus the Symphonia fallback, with AAC and AC-3 left to explicit opt-ins.
 symphonia-core = ["decode-native-core", "dep:symphonia"]
 # Every encoder: the lossless file writers and the AAC, ALAC, AC-3/E-AC-3, MP3 and Opus encoders.
@@ -44,7 +44,7 @@ vorbis-encode = ["craft-media/ogg"]
 # The pure-Rust Vorbis decoder (`vorbis::decoder`), packets and whole Ogg Vorbis files.
 vorbis-decode = ["craft-media/ogg"]
 # Codec modules on their own, for packet-level use.
-aac-decode = ["craft-media/bitstream"]
+aac-decode = ["craft-media/bitstream", "symphonia?/aac"]
 # The AAC encoder (`aac::Encoder`), and AAC in M4A through `encode` and `FileEncoder`.
 aac-encode = ["craft-media/bitstream", "craft-media/isobmff"]
 opus-decode = []

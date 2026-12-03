@@ -80,7 +80,8 @@ fn reduced_picker_hides_excluded_standalone_extensions() {
     for extension in ["aac", "adts", "ac3", "eac3", "ec3"] {
         assert!(!DECODE_EXTENSIONS.contains(&extension), "picker still advertises {extension}");
     }
-    for extension in ["m4a", "flac", "opus"] {
+    for extension in ["m4a", "opus"] {
         assert!(DECODE_EXTENSIONS.contains(&extension), "picker dropped {extension}");
     }
+    assert_eq!(DECODE_EXTENSIONS.contains(&"flac"), cfg!(feature = "symphonia-core"));
 }

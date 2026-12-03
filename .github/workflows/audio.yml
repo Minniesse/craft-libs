@@ -85,7 +85,9 @@ jobs:
       - run: cargo test -p craft-audio --no-default-features --features pcm-encode --locked --lib
       - run: cargo test -p craft-audio --no-default-features --features flac-encode --locked --lib
       - run: cargo test -p craft-audio --no-default-features --features decode-native --locked
+      - run: cargo test -p craft-audio --no-default-features --features decode-native-core --locked
       - run: cargo test -p craft-audio --no-default-features --features symphonia-core --locked
+      - run: cargo test -p craft-audio --no-default-features --features symphonia-core,aac-decode --locked
   test:
     timeout-minutes: 20
     name: Audio tests with ffmpeg oracles and the Opus conformance vectors
