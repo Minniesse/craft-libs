@@ -6,20 +6,14 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
-  # A full run on main every 6 hours that is never cancelled, so the caches are saved while pushes
-  # to main cancel each other. The midnight run builds the Linux leg from source (`native`).
-  schedule:
-    - cron: "17 0 * * *"
-    - cron: "17 6,12,18 * * *"
 
 permissions:
   contents: read
 
 concurrency:
   # A pull request and main each have one group, so a newer push cancels the run it supersedes; the
-  # newest push's run still tests everything before it. Every other run (a release tag, a manual
-  # run, the scheduled run) gets a group of its own and is neither cancelled nor replaced while
-  # queued: a release run always finishes, and the scheduled run saves the caches.
+  # newest push's run still tests everything before it. Release tags and manual runs each get
+  # their own group and are neither cancelled nor replaced while queued.
   group: workspace-${{ (github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main') && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
