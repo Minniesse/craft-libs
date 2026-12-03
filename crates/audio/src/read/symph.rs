@@ -502,6 +502,22 @@ pub(crate) fn tracks(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Resul
 mod reduced_probe_tests {
     use super::*;
 
+    #[cfg(feature = "aac-decode")]
+    #[test]
+    fn reduced_fallback_decodes_explicitly_enabled_aac() {
+        // Open the fallback directly to exercise the same AAC factory used by containers
+        // without a native reader.
+        let bytes = include_bytes!("../../tests/fixtures/tone.m4a");
+        let mut reader = Symph::open(Cow::Borrowed(bytes), Some(Container::Mp4), None).expect("the fallback opens AAC when enabled");
+        assert_eq!(reader.info().codec, CodecId::Aac);
+        while let Some(block) = reader.next_block().expect("AAC decodes") {
+            if block.channels.iter().flatten().any(|sample| sample.abs() > 0.05) {
+                return;
+            }
+        }
+        panic!("the fallback did not decode the tone");
+    }
+
     #[test]
     fn reduced_registry_excludes_adts_even_with_unified_features() {
         let adts = include_bytes!("../../tests/fixtures/tone.aac");

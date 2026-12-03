@@ -36,7 +36,7 @@ mod mp2_encoder_oracle;
 #[cfg(feature = "qoa")]
 #[path = "qoa_oracle.rs"]
 mod qoa_oracle;
-#[cfg(all(feature = "symphonia-core", not(any(feature = "aac-decode", feature = "ac3-decode"))))]
+#[cfg(all(feature = "decode-native-core", not(any(feature = "aac-decode", feature = "ac3-decode"))))]
 #[path = "reduced_readers.rs"]
 mod reduced_readers;
 #[cfg(feature = "s302m")]

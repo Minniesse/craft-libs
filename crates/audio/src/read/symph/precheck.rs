@@ -334,3 +334,38 @@ pub(super) fn precheck(b: &[u8], start: usize, detected: Option<Container>) -> R
         FirstMarker::Audio => Ok(Precheck::Unchecked),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{has_ac3_frame, has_adts_frame};
+
+    #[test]
+    fn ac3_candidate_requires_a_valid_rate_and_a_complete_frame() {
+        let mut frame = [0; 128];
+        frame[..8].copy_from_slice(&[0x0b, 0x77, 0, 0, 0, 0x40, 0x40, 0]);
+        assert!(has_ac3_frame(&frame), "48 kHz, 32 kbps, 128 bytes");
+        assert!(!has_ac3_frame(&frame[..127]), "frame overruns the buffer");
+
+        // Give either reserved field enough bytes for even the largest 48 kHz frame.
+        let mut invalid = [0; 2560];
+        invalid[..frame.len()].copy_from_slice(&frame);
+        invalid[4] = 0xc0;
+        assert!(!has_ac3_frame(&invalid), "reserved fscod 3");
+        invalid[4] = 38;
+        assert!(!has_ac3_frame(&invalid), "reserved frmsizecod 38");
+    }
+
+    #[test]
+    fn adts_candidate_requires_payload_and_a_complete_frame() {
+        let mut frame = [0; 48];
+        frame[..8].copy_from_slice(&[0xff, 0xf1, 0x50, 0x80, 0x06, 0x1f, 0xfc, 0]);
+        assert!(has_adts_frame(&frame), "48-byte frame");
+        assert!(!has_adts_frame(&frame[..47]), "frame overruns the buffer");
+
+        frame[4] = 0;
+        frame[5] = 0xff;
+        assert!(!has_adts_frame(&frame), "frame length is the 7-byte header");
+        frame[5] = 0xdf;
+        assert!(!has_adts_frame(&frame), "frame length is smaller than the header");
+    }
+}
