@@ -53,7 +53,7 @@ pub mod alac;
 mod buffer;
 #[cfg(feature = "dsd")]
 pub mod dsd;
-#[cfg(any(feature = "flac-decode", feature = "symphonia"))]
+#[cfg(any(feature = "flac-decode", feature = "symphonia-core"))]
 mod flac_layout;
 #[cfg(feature = "g722")]
 pub mod g722;
@@ -90,7 +90,7 @@ mod pcm;
 pub mod peaks;
 #[cfg(any(feature = "qoa-decode", feature = "qoa-encode"))]
 pub mod qoa;
-#[cfg(feature = "decode-native")]
+#[cfg(feature = "decode-native-core")]
 mod read;
 #[cfg(feature = "s302m")]
 pub mod s302m;
@@ -109,7 +109,7 @@ mod track;
 pub mod vmd;
 #[cfg(any(feature = "vorbis-decode", feature = "vorbis-encode"))]
 pub mod vorbis;
-#[cfg(any(feature = "decode-native", feature = "pcm-encode"))]
+#[cfg(any(feature = "decode-native-core", feature = "pcm-encode"))]
 mod wav;
 /// Bounded WAV/RF64 cue, adtl and XMP marker metadata, without audio decoding.
 pub mod wav_markers;
@@ -181,14 +181,14 @@ pub use layout::{ChannelLayout, Speaker};
     feature = "opus-encode"
 ))]
 pub use packet::{EncodedPacket, PacketEncoder};
-#[cfg(feature = "decode-native")]
+#[cfg(feature = "decode-native-core")]
 pub use read::SharedSource;
-#[cfg(feature = "decode-native")]
+#[cfg(feature = "decode-native-core")]
 pub use read::{
     DECODE_EXTENSIONS, DEFAULT_MAX_SAMPLES, DecodeOptions, Decoder, TrackInfo, decode, decode_with, detect_container, probe, probe_with, tracks,
     tracks_of,
 };
-#[cfg(feature = "decode-native")]
+#[cfg(feature = "decode-native-core")]
 pub use read::{RawPcm, aiff_pcm, wav_pcm};
 #[cfg(any(
     feature = "aac-decode",
@@ -691,7 +691,7 @@ pub struct AudioInfo {
 
 impl AudioInfo {
     /// Info for a stream with `layout`'s channels and no BWF metadata.
-    #[cfg(feature = "decode-native")]
+    #[cfg(feature = "decode-native-core")]
     pub(crate) fn new(
         container: Container,
         codec: CodecId,

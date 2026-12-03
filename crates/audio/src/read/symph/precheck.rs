@@ -7,6 +7,38 @@ use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::{ProbeOptions, ProbeableFormat, Score, Scoreable};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions, ScopedStream};
 
+/// Verify the ADTS layer, sample rate and complete frame length (ISO/IEC 13818-7, §1.A.2.2).
+pub(super) fn has_adts_frame(b: &[u8]) -> bool {
+    let &[0xff, flags, profile, chan, size, fullness, _, ..] = b else { return false };
+    if flags & 0xf6 != 0xf0 || (profile >> 2) & 0xf >= 13 {
+        return false;
+    }
+    let length = (usize::from(chan & 3) << 11) | (usize::from(size) << 3) | usize::from(fullness >> 5);
+    let header = if flags & 1 == 0 { 9 } else { 7 };
+    length > header && length <= b.len()
+}
+
+/// Verify a complete Dolby syncframe using its header fields (ATSC A/52, Table 5.18 and Annex E).
+pub(super) fn has_ac3_frame(b: &[u8]) -> bool {
+    let &[0x0b, 0x77, size_hi, size_lo, rate, version, _, ..] = b else { return false };
+    let length = match version >> 3 {
+        0..=10 => {
+            const KBPS: [usize; 19] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640];
+            let code = usize::from(rate & 0x3f);
+            let Some(&kbps) = KBPS.get(code / 2) else { return false };
+            match rate >> 6 {
+                0 => kbps * 4,
+                1 => (kbps * 96_000 / 44_100 + (code & 1)) * 2,
+                2 => kbps * 6,
+                _ => return false,
+            }
+        }
+        11..=16 if size_hi >> 6 != 3 && rate >> 4 != 0xf => (usize::from(u16::from_be_bytes([size_hi & 7, size_lo])) + 1) * 2,
+        _ => return false,
+    };
+    (8..=b.len()).contains(&length)
+}
+
 /// How far [`first_marker`] looks for the first format marker: the same 1 MiB a default symphonia
 /// probe scans.
 pub(super) const MAX_PREFIX_SCAN: usize = 1 << 20;
@@ -175,7 +207,10 @@ fn scores_supported<R: Scoreable>(stream: &mut MediaSourceStream<'_>, at: usize,
 /// scan before a later FLAC/CAF/MP4 candidate.
 pub(super) fn audio_sync_at<'a>(b: &'a [u8], at: usize, stream: &mut Option<MediaSourceStream<'a>>, budget: &mut ScoreBudget) -> Result<bool> {
     let rest = b.get(at..).unwrap_or_default();
+    #[cfg(feature = "symphonia")]
     let adts = has_probe_marker::<symphonia::default::formats::AdtsReader<'static>>(rest);
+    #[cfg(not(feature = "symphonia"))]
+    let adts = false;
     let mpa = has_probe_marker::<symphonia::default::formats::MpaReader<'static>>(rest);
     if !adts && !mpa {
         return Ok(false);
@@ -185,13 +220,11 @@ pub(super) fn audio_sync_at<'a>(b: &'a [u8], at: usize, stream: &mut Option<Medi
     }
     let Some(mss) = stream.as_mut() else { return Ok(false) };
     let depth = ProbeOptions::default().max_score_depth;
+    #[cfg(feature = "symphonia")]
     if adts && budget.take() && scores_supported::<symphonia::default::formats::AdtsReader<'static>>(mss, at, depth)? {
         return Ok(true);
     }
-    if mpa && budget.take() && scores_supported::<symphonia::default::formats::MpaReader<'static>>(mss, at, depth)? {
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(mpa && budget.take() && scores_supported::<symphonia::default::formats::MpaReader<'static>>(mss, at, depth)?)
 }
 
 /// Find the first marker that can start a container or audio stream. Symphonia's `Probe::probe`
@@ -299,5 +332,40 @@ pub(super) fn precheck(b: &[u8], start: usize, detected: Option<Container>) -> R
             Ok(Precheck::Checked(expected))
         }
         FirstMarker::Audio => Ok(Precheck::Unchecked),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{has_ac3_frame, has_adts_frame};
+
+    #[test]
+    fn ac3_candidate_requires_a_valid_rate_and_a_complete_frame() {
+        let mut frame = [0; 128];
+        frame[..8].copy_from_slice(&[0x0b, 0x77, 0, 0, 0, 0x40, 0x40, 0]);
+        assert!(has_ac3_frame(&frame), "48 kHz, 32 kbps, 128 bytes");
+        assert!(!has_ac3_frame(&frame[..127]), "frame overruns the buffer");
+
+        // Give either reserved field enough bytes for even the largest 48 kHz frame.
+        let mut invalid = [0; 2560];
+        invalid[..frame.len()].copy_from_slice(&frame);
+        invalid[4] = 0xc0;
+        assert!(!has_ac3_frame(&invalid), "reserved fscod 3");
+        invalid[4] = 38;
+        assert!(!has_ac3_frame(&invalid), "reserved frmsizecod 38");
+    }
+
+    #[test]
+    fn adts_candidate_requires_payload_and_a_complete_frame() {
+        let mut frame = [0; 48];
+        frame[..8].copy_from_slice(&[0xff, 0xf1, 0x50, 0x80, 0x06, 0x1f, 0xfc, 0]);
+        assert!(has_adts_frame(&frame), "48-byte frame");
+        assert!(!has_adts_frame(&frame[..47]), "frame overruns the buffer");
+
+        frame[4] = 0;
+        frame[5] = 0xff;
+        assert!(!has_adts_frame(&frame), "frame length is the 7-byte header");
+        frame[5] = 0xdf;
+        assert!(!has_adts_frame(&frame), "frame length is smaller than the header");
     }
 }

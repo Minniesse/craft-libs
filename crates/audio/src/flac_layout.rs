@@ -5,7 +5,7 @@ use crate::pcm::{be_u32, le_u32};
 
 /// The layout of the FLAC stream at `at`, from its STREAMINFO channel count and its channel mask
 /// comment, or `None` when it does not start with a STREAMINFO block.
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 pub(crate) fn layout(b: &[u8], at: usize) -> Option<ChannelLayout> {
     let head = be_u32(b, at.checked_add(4)?)?;
     if (head >> 24) & 0x7f != 0 {

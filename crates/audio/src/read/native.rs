@@ -13,8 +13,14 @@ use super::aiff::{self, AiffParse};
 use super::id3v2_len;
 use super::source::{Src, io_error};
 use super::wav::{self, WavParse};
-use crate::track::{TrackDecoder, adts_format_of, adts_frame_count, adts_stream_header};
-use crate::{AudioBuffer, AudioError, AudioInfo, CodecId, CodecParams, Container, PcmFormat, Result, aac, ac3, mpa};
+#[cfg(feature = "aac-decode")]
+use crate::aac;
+#[cfg(feature = "ac3-decode")]
+use crate::ac3;
+use crate::track::TrackDecoder;
+#[cfg(feature = "aac-decode")]
+use crate::track::{adts_format_of, adts_frame_count, adts_stream_header};
+use crate::{AudioBuffer, AudioError, AudioInfo, CodecId, CodecParams, Container, PcmFormat, Result, mpa};
 use craft_media::{isobmff, matroska, ogg};
 
 /// Corrupt packets tolerated before a stream that has produced nothing is an error.
@@ -203,6 +209,7 @@ enum MkvFrames {
     /// E-AC-3, whose packets can differ in length: each packet's length from the headers of its
     /// primary syncframes. The packets' places and stored sizes, the bytes header stripping took
     /// off each one, and the starts of the packets read so far.
+    #[cfg(feature = "ac3-decode")]
     Eac3 { samples: Vec<(u64, u32)>, prefix: Vec<u8>, starts: Vec<u64> },
     /// Opus: each packet's length is in its first bytes (RFC 6716 §3.1); the packets' places and
     /// sizes, and their starts once read.
@@ -230,6 +237,7 @@ impl MkvFrames {
                 starts.get(k).copied()
             }
             MkvFrames::Pcm { sizes, frame_bytes } => Some(sizes.iter().take(k).map(|&s| u64::from(s)).sum::<u64>() / *frame_bytes),
+            #[cfg(feature = "ac3-decode")]
             MkvFrames::Eac3 { samples, prefix, starts } => {
                 // Headers are read only as far as packet `k`; a later seek extends the list. A
                 // packet that cannot be read leaves the rest unknown (the caller then places the
@@ -273,6 +281,7 @@ impl MkvFrames {
 /// The frames a stored Matroska E-AC-3 packet decodes to, from the headers of its primary
 /// syncframes, reading only those headers; `None` when a read fails or a header does not parse.
 /// A packet of dependent syncframes alone is zero frames, not a failure.
+#[cfg(feature = "ac3-decode")]
 fn eac3_packet_frames(src: &Src<'_>, prefix: &[u8], at: u64, size: u32) -> Option<usize> {
     // Enough bytes for any AC-3 / E-AC-3 header ahead of the audio blocks.
     const HEADER_BYTES: usize = 32;
@@ -384,10 +393,19 @@ impl<'a> Native<'a> {
             Some(Container::Ogg) if ogg::sniff(body) => open_ogg(src, track),
             Some(c @ (Container::Mp4 | Container::QuickTime)) if head.get(4..8) == Some(b"ftyp") => open_mp4(src, c, track),
             Some(c @ (Container::Matroska | Container::WebM)) if body.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) => open_mkv(src, c, track),
+            #[cfg(feature = "aac-decode")]
             Some(Container::Adts) => single(open_adts(src, at)),
+            #[cfg(feature = "ac3-decode")]
             Some(Container::Ac3) => single(open_ac3(src, at)),
             Some(Container::MpegAudio) => single(open_mpa(src, at)),
-            None => single(open_ac3(src, at).or_else(|| open_adts(src, at)).or_else(|| open_mpa(src, at))),
+            None => {
+                let opened = None;
+                #[cfg(feature = "ac3-decode")]
+                let opened = opened.or_else(|| open_ac3(src, at));
+                #[cfg(feature = "aac-decode")]
+                let opened = opened.or_else(|| open_adts(src, at));
+                single(opened.or_else(|| open_mpa(src, at)))
+            }
             _ => None,
         }
     }
@@ -684,6 +702,7 @@ fn raw_lookahead<T>(src: &Src<'_>, frames: &[(u64, u32, T)], n: usize) -> Result
 /// format is the one most of its first frames share, so one damaged header does not decide it.
 /// [`TrackDecoder`] conceals the frames that differ from it or have several raw data blocks; a
 /// stream that starts with those is not opened here.
+#[cfg(feature = "aac-decode")]
 fn open_adts<'a>(src: &Src<'a>, at: u64) -> Option<Result<Native<'a>>> {
     let frames =
         match raw_frames(src, at, |rest| aac::AdtsHeader::parse(rest).ok().filter(|h| h.frame_length > h.header_length).map(|h| (h.frame_length, h)))
@@ -769,6 +788,7 @@ fn open_mpa<'a>(src: &Src<'a>, at: u64) -> Option<Result<Native<'a>>> {
 }
 
 /// A raw AC-3 or E-AC-3 stream; E-AC-3 dependent substreams decode to nothing and count no frames.
+#[cfg(feature = "ac3-decode")]
 fn open_ac3<'a>(src: &Src<'a>, at: u64) -> Option<Result<Native<'a>>> {
     let frames = match raw_frames(src, at, |rest| {
         ac3::parse_header(rest).ok().map(|h| (h.frame_bytes, if h.is_primary() { h.samples() as u32 } else { 0 }))
@@ -820,6 +840,10 @@ fn open_mp4<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
         return Some(Err(AudioError::Malformed("MP4 sample is larger than the file".into())));
     }
     let params = t.codec_params();
+    // Symphonia may omit the Dolby sample entry in a QuickTime track.
+    if !cfg!(feature = "ac3-decode") && container == Container::QuickTime && matches!(params.codec, CodecId::Ac3 | CodecId::Eac3) {
+        return Some(Err(AudioError::Unsupported(super::CODEC_DISABLED.into())));
+    }
     // Keep file-level FLAC on its existing path until this reader can index variable packet
     // lengths and final duration from the frame headers. The packet API has no such timing role.
     if params.codec == CodecId::Flac {
@@ -859,7 +883,10 @@ fn open_mp4<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
     // the frames the samples hold (durations counting HE-AAC's core frames): short of one frame
     // per sample, or of the frames in the samples already read. Then it can't end the track, and
     // its length is unknown until decoded.
+    #[cfg(feature = "aac-decode")]
     let adts_counts: Vec<u64> = lookahead.iter().map(|p| adts_frame_count(p) as u64).collect();
+    #[cfg(not(feature = "aac-decode"))]
+    let adts_counts: [u64; 0] = [];
     let adts = adts_counts.iter().any(|&c| c > 0);
     let per_packet = probe.frames_per_packet().map(|n| n as u64).filter(|_| !adts);
     let mut length_known = true;
@@ -918,6 +945,7 @@ fn open_mkv<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
     let (num, den) = t.timebase;
     let tick = rescale_round(num, den.max(1), u64::from(rate)).saturating_add(1);
     let frames_of = match (probe.full_packet_frames(), params.pcm) {
+        #[cfg(feature = "ac3-decode")]
         _ if probe.codec() == CodecId::Eac3 => {
             MkvFrames::Eac3 { samples: t.samples.iter().map(|s| (s.offset, s.size)).collect(), prefix: t.frame_prefix(0), starts: Vec::new() }
         }
@@ -951,6 +979,7 @@ fn open_mkv<'a>(src: &Src<'a>, container: Container, track: Option<usize>) -> Op
             // ffmpeg 6 writes AAC and E-AC-3 without block durations, and records the end in a tag.
             let n = match &frames_of {
                 MkvFrames::Constant { frames: n, .. } => *n,
+                #[cfg(feature = "ac3-decode")]
                 MkvFrames::Eac3 { prefix, .. } => eac3_packet_frames(src, prefix, s.offset, s.size)? as u64,
                 _ => return None,
             };
@@ -1081,7 +1110,7 @@ pub(crate) fn tracks(src: &Src<'_>, detected: Option<Container>) -> Option<Resul
 /// truncated or structurally invalid: the error to return when symphonia cannot read it either.
 /// Ogg is left out: `ogg::open` skips damaged pages and calls a file with none it can read not
 /// Ogg, and symphonia reports a damaged Ogg stream as malformed itself.
-#[cfg(feature = "symphonia")]
+#[cfg(feature = "symphonia-core")]
 pub(crate) fn damage(src: &Src<'_>, detected: Option<Container>) -> Option<String> {
     let head = src.head_checked().ok()?;
     let failure = match super::detect_container(&head, None).or(detected) {
@@ -1118,8 +1147,8 @@ fn demuxed<T, E>(r: std::result::Result<T, E>, why: fn(E) -> Failure) -> Option<
     };
     match e {
         Failure::Io(e) if e.kind() != std::io::ErrorKind::UnexpectedEof => Some(Err(AudioError::Io(e))),
-        Failure::Io(e) if cfg!(not(feature = "symphonia")) => Some(Err(AudioError::Malformed(e.to_string()))),
-        Failure::Damaged(m) if cfg!(not(feature = "symphonia")) => Some(Err(AudioError::Malformed(m))),
+        Failure::Io(e) if cfg!(not(feature = "symphonia-core")) => Some(Err(AudioError::Malformed(e.to_string()))),
+        Failure::Damaged(m) if cfg!(not(feature = "symphonia-core")) => Some(Err(AudioError::Malformed(m))),
         _ => None,
     }
 }
@@ -1187,6 +1216,7 @@ mod tag_tests {
 }
 
 #[cfg(test)]
+#[cfg(feature = "aac-decode")]
 mod adts_tests {
     use crate::{AudioError, Container, DecodeOptions, Decoder, decode};
     use craft_media::ByteSource;

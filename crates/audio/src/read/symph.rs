@@ -8,7 +8,7 @@ use symphonia::core::codecs::audio::AudioDecoder;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
 use symphonia::core::errors::Error as SymError;
-use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::probe::{Hint, Probe};
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
@@ -63,6 +63,33 @@ enum Opened {
     Empty(AudioInfo),
 }
 
+#[cfg(feature = "symphonia")]
+fn format_probe() -> &'static Probe {
+    symphonia::default::get_probe()
+}
+
+#[cfg(not(feature = "symphonia"))]
+fn format_probe() -> &'static Probe {
+    use std::sync::OnceLock;
+    use symphonia::default::formats::{AiffReader, CafReader, FlacReader, IsoMp4Reader, MkvReader, MpaReader, OggReader, WavReader};
+
+    // Cargo can enable extra readers through a different dependency. The precheck and the
+    // actual probe must agree on which formats this build will try.
+    static PROBE: OnceLock<Probe> = OnceLock::new();
+    PROBE.get_or_init(|| {
+        let mut probe = Probe::default();
+        probe.register_format::<CafReader>();
+        probe.register_format::<FlacReader>();
+        probe.register_format::<IsoMp4Reader>();
+        probe.register_format::<MpaReader>();
+        probe.register_format::<AiffReader>();
+        probe.register_format::<WavReader>();
+        probe.register_format::<OggReader>();
+        probe.register_format::<MkvReader>();
+        probe
+    })
+}
+
 /// Decoder options for every compressed format. Gapless playback used to be a
 /// `FormatOptions` flag in symphonia 0.5; in 0.6 the decoder option (on by default) trims the
 /// encoder delay and padding that the demuxer reports on each packet.
@@ -72,8 +99,9 @@ fn decoder_options() -> AudioDecoderOptions {
 
 mod map;
 mod precheck;
+use super::{CODEC_DISABLED, codec_disabled};
 use map::{audio_params, audio_tracks, codec_id_of, info_of};
-use precheck::{MAX_PREFIX_SCAN, Precheck, SIZE_CHECKED_PROBE_FORMATS, precheck, skip_id3v2};
+use precheck::{MAX_PREFIX_SCAN, Precheck, SIZE_CHECKED_PROBE_FORMATS, has_ac3_frame, has_adts_frame, precheck, skip_id3v2};
 
 /// `block` without the frames still to drop after a seek landed before its target; `None` when
 /// that is all of it.
@@ -99,12 +127,14 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
     if start > 0 && start >= bytes.len() {
         return Err(AudioError::Malformed("ID3v2 tag extends past the end of the file".into()));
     }
+    let body = bytes.get(start..).unwrap_or_default();
+    // A frame header can occur in leading junk before a supported container.
+    let disabled_raw = (codec_disabled(CodecId::Aac) && has_adts_frame(body)) || (codec_disabled(CodecId::Ac3) && has_ac3_frame(body));
     let (checked, flac_layout) = match precheck(&bytes, start, detected)? {
         Precheck::Empty(info) => return Ok(Opened::Empty(info)),
         Precheck::Flac(expected, layout) => (Precheck::Checked(expected), layout),
         checked => (checked, None),
     };
-    let body = bytes.get(start..).unwrap_or_default();
     // symphonia finds the first page past leading bytes, so look for it the same way.
     let first_page = body.windows(4).take(MAX_PREFIX_SCAN).position(|w| w == b"OggS");
     let ogg_streams = first_page.map(|at| super::flac::ogg_audio_streams(&body[at..]));
@@ -115,7 +145,9 @@ fn open(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Result<Opened> {
     // too: container offsets such as MP4's `stco` are absolute file offsets.
     mss.seek(SeekFrom::Start(u64::try_from(start).unwrap_or(u64::MAX)))?;
     let reader: Box<dyn FormatReader> =
-        symphonia::default::get_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(map_err)?;
+        format_probe().probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default()).map_err(|error| {
+            if disabled_raw && matches!(error, SymError::Unsupported(_)) { AudioError::Unsupported(CODEC_DISABLED.into()) } else { map_err(error) }
+        })?;
     let probed = reader.format_info().short_name;
     match checked {
         // Only containers whose readers allocate from sizes in the file need the check. A stream
@@ -235,6 +267,9 @@ impl Symph {
                 .any(|n| n > MAX_PACKET_FRAMES || n.saturating_mul(channels) > MAX_PACKET_SAMPLES)
             {
                 return Err(AudioError::Malformed("the file declares packets far longer than any codec uses".into()));
+            }
+            if codec_disabled(info.codec) {
+                return Err(AudioError::Unsupported(CODEC_DISABLED.into()));
             }
             let decoder = symphonia::default::get_codecs().make_audio_decoder(&params, &decoder_options()).map_err(map_err)?;
             let frames_known = info.frames > 0 && info.channels > 0;
@@ -462,4 +497,36 @@ pub(crate) fn tracks(bytes: Cow<'_, [u8]>, detected: Option<Container>) -> Resul
             .map(|p| (codec_id_of(p.codec), p.sample_rate.unwrap_or(0), p.channels.as_ref().map_or(0, |c| u16::try_from(c.count()).unwrap_or(0))))
             .collect())
     })
+}
+
+#[cfg(all(test, not(feature = "symphonia")))]
+mod reduced_probe_tests {
+    use super::*;
+
+    #[cfg(feature = "aac-decode")]
+    #[test]
+    fn reduced_fallback_decodes_explicitly_enabled_aac() {
+        // Open the fallback directly to exercise the same AAC factory used by containers
+        // without a native reader.
+        let bytes = include_bytes!("../../tests/fixtures/tone.m4a");
+        let mut reader = Symph::open(Cow::Borrowed(bytes), Some(Container::Mp4), None).expect("the fallback opens AAC when enabled");
+        assert_eq!(reader.info().codec, CodecId::Aac);
+        while let Some(block) = reader.next_block().expect("AAC decodes") {
+            if block.channels.iter().flatten().any(|sample| sample.abs() > 0.05) {
+                return;
+            }
+        }
+        panic!("the fallback did not decode the tone");
+    }
+
+    #[test]
+    fn reduced_registry_excludes_adts_even_with_unified_features() {
+        let adts = include_bytes!("../../tests/fixtures/tone.aac");
+        let accepts_adts = |probe: &Probe| {
+            let stream = MediaSourceStream::new(Box::new(Cursor::new(adts)), MediaSourceStreamOptions::default());
+            probe.probe(&Hint::new(), stream, FormatOptions::default(), MetadataOptions::default()).is_ok()
+        };
+        assert!(accepts_adts(symphonia::default::get_probe()), "the dev dependency should enable ADTS in the default registry");
+        assert!(!accepts_adts(format_probe()), "the reduced registry admitted ADTS");
+    }
 }
